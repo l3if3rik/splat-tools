@@ -4,7 +4,7 @@ Walk inside Gaussian Splat scenes on a Meta Quest 3 (WebXR) or on the desktop.
 Single HTML file, no build step, no APK. Loads `.ply` / `.spz` / `.splat` / `.ksplat` / `.sog`,
 lets you place several splats in one space, and saves projects in the browser.
 
-Current version: **v0.10.0** (`SplatWalk_v0.10.0.html`). The version is in the file name, the panel header,
+Current version: **v0.11.0** (`SplatWalk_v0.11.0.html`). The version is in the file name, the panel header,
 the About dialog and the in-VR HUD, so you always know which build you are looking at.
 Older builds live in `../archive/SplatWalk/`; `serve.py` always opens the newest one here.
 
@@ -19,7 +19,7 @@ Built with [three.js](https://threejs.org) and [Spark](https://sparkjs.dev) (bot
 
 ```
 SplatWalk/
-  SplatWalk_v0.10.0.html     the app (older builds are in ../archive/SplatWalk/)
+  SplatWalk_v0.11.0.html     the app (older builds are in ../archive/SplatWalk/)
   vendor/                   three.js + Spark (local copies, no CDN)
   splats/                   optional: drop files here and load them by URL (splats/name.spz)
   tools/                    splat_prep: shrink huge PLYs down to headset size (see below)
@@ -30,7 +30,7 @@ SplatWalk/
 
 ## Desktop test
 
-Double-click `run_SplatWalk.bat` (needs Python 3). It opens `http://localhost:8080/SplatWalk_v0.10.0.html`.
+Double-click `run_SplatWalk.bat` (needs Python 3). It opens `http://localhost:8080/SplatWalk_v0.11.0.html`.
 
 - Drag to look, `WASD` move, `Q`/`E` down/up, `Shift` fast, mouse wheel forward/back
 - `+ Add files` or drag-and-drop splat files onto the page
@@ -47,10 +47,10 @@ Pick one:
    Release asset into **Add URL**.
 2. **adb reverse (fastest iteration).** Developer mode on the headset, USB cable, then on the PC:
    `adb reverse tcp:8080 tcp:8080` and run `run_SplatWalk.bat`. In the Quest browser open
-   `http://localhost:8080/SplatWalk_v0.10.0.html`. `localhost` counts as secure, so VR works.
+   `http://localhost:8080/SplatWalk_v0.11.0.html`. `localhost` counts as secure, so VR works.
 3. **Self-signed https on the LAN.** Create a cert once (Git for Windows has openssl):
    `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj "/CN=splatwalk"`
-   then `run_SplatWalk_https.bat` and open `https://<pc-ip>:8443/SplatWalk_v0.10.0.html` on the headset.
+   then `run_SplatWalk_https.bat` and open `https://<pc-ip>:8443/SplatWalk_v0.11.0.html` on the headset.
    Accept the certificate warning once. Option 1 makes this one unnecessary in practice.
 
 Put the headset on, press **Enter VR**.
@@ -225,6 +225,14 @@ Shot  [1 x] [2 x] [3 x] [4 x]
 Click a number to jump there instantly. Click its `x` to delete that stop; the curve
 rebuilds and the rest renumber. Markers, curve and strip all disappear the moment
 playback or recording starts, so none of it reaches the take.
+
+**Shift+click a waypoint number to reposition it.** The camera jumps to that stop
+and a translucent black **Reposition Waypoint** badge shows which one is selected.
+Move and look around as usual, then press `K` (or **Replace waypoint**) to replace
+that stop's position and view direction. The mode ends after the replacement;
+`Esc` cancels it without changing the stop. Shift+click another number to change
+the target, or click normally to leave the mode and jump there. This applies to
+editable waypoint stops, not take keys or edit blocks. Replacements support Undo.
 
 **Record** captures the canvas straight to a `.webm` at 40 Mbit, no screen recorder
 needed. It hides the whole interface first, so nothing but the scene lands in the file.
