@@ -15,7 +15,6 @@ A version is only useful if it moves every single time the file does.
 import io
 import os
 import re
-import shutil
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -53,6 +52,26 @@ def main():
 
     src = os.path.join(SW, name)
     dst = os.path.join(SW, "SplatWalk_v%s.html" % new)
+    archive = os.path.join(ARCHIVE, name)
+    if os.path.exists(dst):
+        sys.exit("new build already exists: %s" % dst)
+    if os.path.exists(archive):
+        sys.exit("archive already exists; refusing to overwrite: %s" % archive)
+
+    # HEAD is the last committed release. The working copy already contains
+    # the next release's changes, so it must never be used as the archive.
+    # Read before writing anything, and retain Git's exact bytes and timestamp.
+    try:
+        previous = subprocess.run(
+            ["git", "show", "HEAD:SplatWalk/" + name], cwd=ROOT,
+            capture_output=True, check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError) as err:
+        sys.exit("cannot read previous build from HEAD; no files changed: %s" % err)
+
+    tests = sorted(f for f in os.listdir(os.path.join(SW, "test")) if f.endswith(".mjs"))
+    if not tests:
+        sys.exit("no release tests found; no files changed")
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
 
     text = read(src)
@@ -66,13 +85,13 @@ def main():
     else:
         text = text.replace('const APP_VERSION = "%s";' % new,
                             'const APP_VERSION = "%s";\nconst APP_BUILT = "%s";' % (new, stamp))
+    os.makedirs(ARCHIVE, exist_ok=True)
+    with open(archive, "xb") as f:
+        f.write(previous)
     write(dst, text)
     os.remove(src)
     print("  app        %s -> %s  (%d version strings, built %s)" % (name, os.path.basename(dst), n, stamp))
 
-    os.makedirs(ARCHIVE, exist_ok=True)
-    # The archived copy keeps the version it shipped as, not the new one.
-    write(os.path.join(ARCHIVE, name), read(dst).replace(new, old))
     print("  archived   %s" % os.path.join("archive", "SplatWalk", name))
 
     for rel in ["index.html", os.path.join("SplatWalk", "README.md")]:
@@ -82,7 +101,7 @@ def main():
         write(p, t.replace(old, new))
         print("  %-10s %d bumped" % (os.path.basename(rel), c))
 
-    for test in ["syntax.mjs", "refs.mjs", "chain.mjs"]:
+    for test in tests:
         r = subprocess.run(["node", os.path.join("test", test)], cwd=SW,
                            capture_output=True, text=True)
         tail = [l for l in r.stdout.strip().split("\n") if l.strip()][-1:]
