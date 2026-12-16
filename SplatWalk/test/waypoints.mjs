@@ -62,8 +62,12 @@ vm.runInContext(`
   const state = { items: [], projectName: "test", start: {} };
   const APP_NAME = "SplatWalk", APP_VERSION = "test", LS_CURRENT = "test";
   const localStorage = { setItem() {} };
-  const idbPut = async (_, __, value) => { saved = value; };
+  const idbPut = async (_, __, value) => { saved = structuredClone(value); };
+  const idbGet = async () => structuredClone(saved);
   const refreshProjectList = async () => {};
+  function clearScene() {}
+  function applyStartPoint() {}
+  function renderItems() {}
   let tlSel = null, tlSig = "", propsFocus = "clip";
   function setStatus(s) { status = s; }
   function applyPose(p) { pose = structuredClone(p); }
@@ -93,6 +97,7 @@ for (const code of [
   between("function updateCineUi()", '$("cineSmooth").oninput'),
   between("function projectToJson()", "let autosaveTimer ="),
   between("async function saveProject(", "async function loadProject("),
+  between("async function loadProject(", "function applyStartPoint()"),
   between('$("shotDuration").onchange', "// Capture writes"),
   between('$("shotAdd").onclick', '$("shotDuration").onchange'),
   between('$("cineOrbit").onclick', '$("orbitSpeed").oninput'),
@@ -331,4 +336,57 @@ run(`
   assert.deepEqual(saved.shot.points, points);
   assert.equal(Object.hasOwn(saved.shot, "repositionWaypoint"), false);
 `);
-console.log("PASSED: waypoint preview, repositioning, keyboard, undo/redo and saved-take parity");
+run(`
+  // Seven keys trigger the recorded-motion outlier filter. The deliberate
+  // excursion in the middle must survive authoring, preview and serialization.
+  const authored = Array.from({ length: 7 }, (_, i) => ({
+    pos: [i, 1, [0, 0.1, -0.1, 5, 0.2, -0.2, 0.15][i]],
+    yaw: i === 3 ? 2.5 : i * 0.1, pitch: i === 3 ? 0.5 : i * 0.02,
+  }));
+  function assertAuthoredKeys(clip, label) {
+    const pr = procOf(clip), f = fxOf(clip);
+    authored.forEach((expected, i) => {
+      const t = invEase(pr.pts[i].t / pr.srcDur, f.ease) * pr.outDur;
+      const actual = sampleTake(clip, t);
+      const error = Math.hypot(...expected.pos.map((v, k) => v - actual.pos[k]));
+      assert(error < 0.0001, label + ': waypoint ' + (i + 1) + ' moved by ' + error + ' m');
+      const dy = actual.yaw - expected.yaw;
+      assert(Math.abs(Math.atan2(Math.sin(dy), Math.cos(dy))) < 0.0001, label + ': yaw changed');
+      assert(Math.abs(actual.pitch - expected.pitch) < 0.0001, label + ': pitch changed');
+    });
+    assert.equal(pr.spikes, 0, label + ': authored keys must not be despiked');
+  }
+  for (const loop of [false, true]) {
+    reset(loop, authored); previewWaypoints();
+    assertAuthoredKeys(takePreview.take, 'preview');
+    assert.equal(sources.length, 0);
+    const duration = previewDur();
+    const previewPoses = Array.from({ length: 41 }, (_, i) => sampleTake(takePreview.take, i / 40 * duration));
+    waypointsToTake();
+    assert.equal(sources[0].kind, 'waypoints');
+    assertAuthoredKeys(takes[0], 'saved take');
+    previewPoses.forEach((p, i) => assert.deepEqual(sampleTake(takes[0], i / 40 * duration), p));
+  }
+`);
+await run("saveProject()");
+run(`
+  assert.equal(saved.sources[0].kind, 'waypoints', 'export/save must retain source provenance');
+  sources.length = 0; takes.length = 0;
+`);
+await run("loadProject('test')");
+run(`
+  assert.equal(sources[0].kind, 'waypoints', 'load must retain source provenance');
+  assertAuthoredKeys(takes[0], 'reloaded take');
+  const duplicate = { ...takes[0], id: uuid(), fx: { ...fxOf(takes[0]) } };
+  delete duplicate._proc;
+  assertAuthoredKeys(duplicate, 'duplicate');
+  duplicate.fx = newFx(); fxTouched(duplicate);
+  assertAuthoredKeys(duplicate, 'reset filters');
+
+  // Untagged recordings, including older projects, still get spike repair.
+  const src = sources[0]; delete src.kind;
+  const legacy = { ...takes[0], id: uuid(), fx: { ...newFx(), trimAuto: false } };
+  delete legacy._proc;
+  assert(procOf(legacy).spikes > 0, 'legacy recording must still be despiked');
+`);
+console.log("PASSED: waypoint preview, repositioning, authored keys, persistence and saved-take parity");
