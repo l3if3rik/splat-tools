@@ -1,0 +1,228 @@
+// Exercise the shipped waypoint authoring and preview player without WebGL.
+// node test/waypoints.mjs [build.html]
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const sw = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const file = process.argv[2] || fs.readdirSync(sw).filter(f => /^SplatWalk_v.*\.html$/.test(f)).sort().pop();
+const html = fs.readFileSync(path.resolve(sw, file), "utf8").replace(/\r\n/g, "\n");
+const between = (a, b) => {
+  const start = html.indexOf(a), end = html.indexOf(b, start + a.length);
+  assert(start >= 0 && end > start, `missing test boundary: ${a}`);
+  return html.slice(start, end);
+};
+const ctx = vm.createContext({ assert, console });
+vm.runInContext(`
+  const structuredClone = value => JSON.parse(JSON.stringify(value));
+  let now = 1000, dirty = false, saved = null, pose = null, status = "", seq = 0;
+  const performance = { now: () => now };
+  const elements = new Map();
+  function $(id) {
+    if (!elements.has(id)) elements.set(id, {
+      value: "0", disabled: false, style: {}, textContent: "", options: [],
+      classList: { toggle() {}, contains() { return false; }, remove() {} },
+      addEventListener() {}, querySelectorAll() { return []; },
+      setAttribute(key, value) { this[key] = value; },
+      click() { if (!this.disabled) this.onclick?.(); },
+      set innerHTML(value) {
+        this.html = value;
+        this.options = [...value.matchAll(/<option value="([^"]*)">/g)].map(m => m[1]);
+        this.value = this.options[0] || "";
+      },
+      get innerHTML() { return this.html || ""; }
+    });
+    return elements.get(id);
+  }
+  const round4 = v => Math.round(v * 1e4) / 1e4;
+  const uuid = () => "test-" + ++seq;
+  const shot = { points: [], duration: 12, loop: false, at: -1 };
+  const camera = { fov: 60 };
+  const vector = () => ({ value: [0, 0, 0], toArray() { return this.value.slice(); },
+    fromArray(p) { this.value = p.slice(); return this; } });
+  const cam = { pos: vector(), tPos: vector(), yaw: 0, pitch: 0 };
+  const THREE = { Vector3: class { fromArray(p) { return p; } }, CatmullRomCurve3: class {} };
+  const cine = { mode: "free" }, orbit = { speed: 0 };
+  const orbitSweepDeg = () => 360, orbitStartDeg = () => 0, setOrbitChrome = () => {};
+  const bakeState = { running: false }, recorder = null;
+  const clock = { t: 0, dur: 0 };
+  const state = { items: [], projectName: "test", start: {} };
+  const APP_NAME = "SplatWalk", APP_VERSION = "test", LS_CURRENT = "test";
+  const localStorage = { setItem() {} };
+  const idbPut = async (_, __, value) => { saved = value; };
+  const refreshProjectList = async () => {};
+  let tlSel = null, tlSig = "", propsFocus = "clip";
+  function setStatus(s) { status = s; }
+  function applyPose(p) { pose = structuredClone(p); }
+  function markDirty() { dirty = true; }
+  function rebuildShotGizmo() {}
+  function renderTimeline() {}
+  function renderProps() {}
+  function stopRecording() {}
+  function tlPlayheadAt(t, dur) { clock.t = t; clock.dur = dur; }
+  const esc = s => s, slug = s => s, fmtDur = String, fmtBytes = String;
+  const bakeOpts = () => ({ fps: 24 }), bytesPerFrame = () => 100;
+  const unitFrames = (u, fps) => Math.max(1, Math.round(u.dur * fps));
+  const takeUnit = t => ({ name: t.name, dur: takeDuration(t), at: x => sampleTake(t, x) });
+`, ctx);
+
+for (const code of [
+  between("const sources = [];", "// Take list UI").replace(/\/\/ -+\s*$/, ""),
+  between("function addWaypoint()", "// A waypoint you cannot see"),
+  between("function goToWaypoint(i)", "// The chips used to be"),
+  between("const STRIP_MAX =", "function buildShotCurve()"),
+  between("function buildShotCurve()", "function sampleScalars("),
+  between("let waypointSeq = 0;", "function takeToWaypoints("),
+  between("const previewDur =", "// Undo"),
+  between("const UNDO_MAX =", "// What the timeline is driving"),
+  between('let tlTarget = "";', "// The timeline body:"),
+  between("function renderGroups()", '// The bake'),
+  between("function updateCineUi()", '$("cineSmooth").oninput'),
+  between("function projectToJson()", "let autosaveTimer ="),
+  between("async function saveProject(", "async function loadProject("),
+  between('$("shotDuration").onchange', "// Capture writes"),
+  between("function escapeHatch()", "// Anchored to the button"),
+]) vm.runInContext(code, ctx);
+vm.runInContext(`
+  // Keep the actual transport refresh and waypoint UI, with take-list DOM stubbed.
+  function updateTakeUi() { updateTlTarget(); updateCineUi(); }
+  applyPose = p => { pose = structuredClone(p); };
+`, ctx);
+
+const run = code => vm.runInContext(code, ctx);
+run(`
+  const points = [
+    { pos: [0, 1, 0], yaw: 3, pitch: 0.1 },
+    { pos: [1, 2, 0], yaw: -3.1, pitch: 0.2 },
+    { pos: [5, 1, 3], yaw: -2.7, pitch: -0.1 },
+  ];
+  function reset(loop = false, p = points) {
+    stopWaypointPreview();
+    sources.length = takes.length = edits.length = undoStack.length = redoStack.length = 0;
+    shot.points = structuredClone(p); shot.loop = loop; shot.duration = 12; shot.at = -1;
+    tlTarget = ""; takePreview = null; dirty = false; clock.t = 0; clock.dur = 0;
+    now += 1000; lastUndoLabel = "";
+    updateCineUi();
+  }
+  reset();
+  shot.points = []; updateCineUi(); assert.equal($("wpPreview").disabled, true);
+  previewWaypoints(); assert.equal(takePreview, null);
+  shot.points = [points[0]]; updateCineUi(); assert.equal($("wpPreview").disabled, true);
+  previewWaypoints(); assert.equal(takePreview, null);
+  reset(); assert.equal($("wpPreview").disabled, false);
+  motionRec = {}; updateCineUi(); previewWaypoints();
+  assert.equal($("wpPreview").disabled, true); assert.equal(takePreview, null);
+  motionRec = null; bakeState.running = true; updateCineUi(); previewWaypoints();
+  assert.equal($("wpPreview").disabled, true); assert.equal(takePreview, null);
+  bakeState.running = false;
+
+  // A private preview is identical to the move later persisted by Save as take.
+  for (const loop of [false, true]) {
+    reset(loop);
+    const before = JSON.stringify(projectToJson().shot);
+    cine.mode = "orbit";
+    previewWaypoints();
+    const draft = takePreview.take, duration = previewDur();
+    assert.equal(cine.mode, "free");
+    assert.equal(sources.length, 0); assert.equal(takes.length, 0);
+    assert.equal(undoStack.length, 0); assert.equal(dirty, false);
+    assert.equal(JSON.stringify(projectToJson().shot), before);
+    assert.equal(snapshot().tlTarget, "");
+    assert.equal(snapshot().sources.length, 0);
+    assert.equal($("tlTarget").value, "waypoint-preview");
+    assert.equal($("wpPreview").textContent, "Stop preview");
+    assert.equal($("tpScrub").disabled, false);
+    assert.equal($("bakeBtn").disabled, true); assert.equal($("renderBtn").disabled, true);
+    assert.equal(renderGroups().length, 0);
+    const poses = Array.from({ length: 41 }, (_, i) => sampleTake(draft, i / 40 * duration));
+    waypointsToTake();
+    assert.equal(isWaypointPreview(), false);
+    assert.equal(takes.length, 1); assert.equal(sources.length, 1);
+    assert.equal(takeDuration(takes[0]), duration);
+    poses.forEach((p, i) => assert.deepEqual(sampleTake(takes[0], i / 40 * duration), p));
+    assert.equal(shot.points.length, 0);
+    assert.equal($("renderBtn").disabled, false);
+  }
+
+  // Transport clocks, scrubbing, marker times, home and stopping share one player.
+  reset(); previewWaypoints();
+  now += 3000; updatePreview(); updateTransportClock();
+  assert.equal(clock.t, 3); assert.equal($("tpScrub").value, 250);
+  $("tpScrub").oninput({ target: { value: 500 } }); updatePreview();
+  assert.deepEqual(pose, sampleTake(takePreview.take, 6));
+  goToWaypoint(1); updatePreview();
+  assert.deepEqual(pose, sampleTake(takePreview.take, stripChips[1].time));
+  assert.equal(shot.at, 1);
+  $("tpHome").onclick(); updatePreview(); assert.deepEqual(pose, sampleTake(takePreview.take, 0));
+  const stoppedPose = structuredClone(pose);
+  $("tpPlay").onclick(); assert.equal(isWaypointPreview(), false);
+  assert.deepEqual(pose, stoppedPose); assert.equal($("wpPreview").textContent, "Preview");
+  assert.equal($("tpPlay").disabled, true);
+  assert.equal(undoStack.length, 0); assert.equal(dirty, false);
+  previewWaypoints(); updateTransportClock(); assert.equal(clock.t, 0);
+  escapeHatch(); assert.equal(isWaypointPreview(), false);
+
+  // End/stop restore the prior selection, and looping never creates another player.
+  reset(); waypointsToTake();
+  const selected = tlTarget, existing = takes[0];
+  shot.points = structuredClone(points);
+  previewTake(existing); assert.equal(takePreview.take, existing);
+  previewWaypoints(); assert.equal(tlTarget, selected);
+  now += 13000; updatePreview();
+  assert.equal(takePreview, null); assert.equal(tlTarget, selected);
+  assert.equal($("tlTarget").value, selected);
+  previewWaypoints(); previewTake(existing);
+  assert.equal(isWaypointPreview(), false); assert.equal(takePreview.take, existing);
+  previewWaypoints(); $("tlTarget").onchange({ target: { value: selected } });
+  assert.equal(takePreview, null); assert.equal(tlTarget, selected);
+  const ed = newEdit("Assembly"); addBlock(ed, existing);
+  for (const target of ["edit:" + ed.id, "all"]) {
+    if (target === "all") takes.push({ ...existing, id: "second" });
+    tlTarget = target; updateTakeUi();
+    previewWaypoints();
+    assert.equal(renderGroups().length, 0);
+    previewWaypoints();
+    assert.equal(tlTarget, target); assert.equal($("tlTarget").value, target);
+    assert(renderGroups().length > 0);
+  }
+  reset(true); previewWaypoints();
+  now += previewDur() * 2500; updatePreview();
+  assert.equal(isWaypointPreview(), true);
+  assert(pose.pos.every(Number.isFinite));
+
+  // Duplicate boundary poses and stationary paths still have finite chip times.
+  for (const loop of [false, true]) for (const p of [
+    [points[0], points[0], points[1], points[2], points[2]],
+    [points[0], points[0], points[0]],
+  ]) {
+    reset(loop, p); previewWaypoints();
+    assert(stripChips.every(c => Number.isFinite(c.time)));
+    assert.equal(stripChips.length, p.length);
+    goToWaypoint(p.length - 1); updatePreview();
+    assert(pose.pos.every(Number.isFinite));
+  }
+
+  for (const change of [
+    () => addWaypoint(), () => deleteWaypoint(1), () => clearShot(),
+    () => $("shotDuration").onchange({ target: { value: 8 } }),
+    () => $("shotLoop").onchange({ target: { checked: true } }),
+    () => undo(), () => redo(),
+  ]) {
+    reset(); previewWaypoints(); change(); assert.equal(isWaypointPreview(), false);
+  }
+  reset(); previewWaypoints();
+`);
+await run("saveProject(false)");
+run(`
+  assert.equal(isWaypointPreview(), true);
+  assert.equal(saved.sources.length, 0); assert.equal(saved.takes.length, 0);
+`);
+await run("saveProject()");
+run(`
+  assert.equal(isWaypointPreview(), false);
+  assert.equal(saved.sources.length, 0); assert.equal(saved.takes.length, 0);
+  assert.equal(saved.shot.points.length, 3);
+`);
+console.log("PASSED: waypoint preview, transport, lifecycle and saved-take parity");
