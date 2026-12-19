@@ -35,7 +35,7 @@ const context = vm.createContext({ $, THREE, scene, camera,
   estimateJob: () => ({ ...vm.runInContext('bakeOpts()', context), frames: 60, seconds: 1, bytes: 100, groups: [{}] }),
   fmtDur: String, fmtBytes: String,
 });
-vm.runInContext(between('const bakeOpts =', 'const mp4Bitrate =')
+vm.runInContext(between('function stereoOptions(', 'const mp4Bitrate =')
   + between('function updateEstimate()', 'const bakeState =')
   + between('function updateBakeEyes(', 'async function captureStereoFrame('), context);
 const opts = () => vm.runInContext('bakeOpts()', context);
@@ -119,4 +119,58 @@ for (const [yaw, pitch, fov] of [[0, 0, 70], [0.8, 0.2, 45], [-1.4, -0.4, 95]]) 
 const zeroEyes = vm.runInContext('updateBakeEyes(stereo, camera, { eyeSeparation: 0, convergence: 2.5 })', context);
 assert.deepEqual(zeroEyes[0].matrixWorld.elements, zeroEyes[1].matrixWorld.elements);
 assert.deepEqual(zeroEyes[0].projectionMatrix.elements, zeroEyes[1].projectionMatrix.elements);
-console.log('PASSED: SBS controls, validation, all resolutions, rotated eye positions, projection matrices and convergence');
+// Snapshot uses the same stereo geometry with independent inputs. Check mapping
+// back into the full image, including the asymmetric eye projection at seams.
+vm.runInContext(between('const SNAPSHOT_FORMATS =', 'function snapshotOptions()')
+  + 'supportedSnapshotFormats = SNAPSHOT_FORMATS; $("snapFormat").value = "png";', context);
+const snap = vm.runInContext(
+  between('function snapshotOptions()', 'bindStereoOptions("snap"')
+  + between('function snapshotLayout(', 'async function drawSnapshot(')
+  + '({snapshotOptions, refreshSnapshot, snapshotLayout, projectTile})', context);
+for (const [id, value] of Object.entries({ Res: 'custom', Width: '1500', Height: '801',
+  SS: '3', EyeSep: '68', Convergence: '3' })) $('snap' + id).value = value;
+vm.runInContext('bindStereoOptions("snap", refreshSnapshot)', context);
+change('snapFullSbs', true);
+assert.equal(snap.snapshotOptions().w, 3000);
+assert.equal(snap.snapshotOptions().eyeSeparation, 68);
+change('snapHalfSbs', true);
+assert(!$('snapFullSbs').checked && $('bakeHalfSbs').checked);
+assert.equal(opts().eyeSeparation, 64);
+for (const [id, value] of [['Width','1501'],['Height','0'],['Width','-5'],['Width','32768'],
+  ['SS',''],['SS','0'],['SS','1.5'],['SS','5'],['Convergence','0']]) {
+  const input = $('snap' + id), prev = input.value;
+  input.value = value; snap.refreshSnapshot();
+  assert($('snapSave').disabled, 'invalid snapshot ' + id + '=' + value);
+  input.value = prev;
+}
+for (const mode of ['none', 'half-sbs', 'full-sbs']) {
+  change('snapHalfSbs', mode === 'half-sbs');
+  change('snapFullSbs', mode === 'full-sbs');
+  for (const res of ['custom','7680x4320']) for (const factor of [1,2,3,4]) {
+    $('snapRes').value = res; $('snapSS').value = String(factor); snap.refreshSnapshot();
+    assert(!$('snapSave').disabled);
+    const o = snap.snapshotOptions();
+    const { tiles, width, sx, sy } = snap.snapshotLayout(o, 4096);
+    assert.equal(width * sx, o.eyeW * factor);
+    assert.equal(o.w, width * (mode === 'none' ? 1 : 2));
+    assert.equal(tiles.reduce((n, t) => n + t.w * t.h, 0), width * o.h);
+    camera.aspect = o.eyeW / o.eyeH; camera.updateProjectionMatrix();
+    const eyes = vm.runInContext('updateBakeEyes(stereo, camera, snapshotOptions())', context);
+    for (const eye of mode === 'none' ? [camera] : eyes) {
+      const projection = eye.projectionMatrix.clone();
+      for (const t of tiles) {
+        assert(t.tw * sx <= 4096 && t.th * sy <= 4096);
+        if (t.x > 0) assert(t.left > 0);
+        if (t.y > 0) assert(t.top > 0);
+        snap.projectTile(eye, projection, t, width, o.h);
+        const point = new THREE.Vector3(0.4, -0.15, -3);
+        const full = point.clone().applyMatrix4(projection);
+        const tile = point.clone().applyMatrix4(eye.projectionMatrix);
+        near((1 + full.x) * width / 2, t.x - t.left + (1 + tile.x) * t.tw / 2, 'tile x');
+        near((1 - full.y) * o.h / 2, t.y - t.top + (1 - tile.y) * t.th / 2, 'tile y');
+      }
+      eye.projectionMatrix.copy(projection);
+    }
+  }
+}
+console.log('PASSED: stereo geometry, video/snapshot controls, validation and tiled projection through 8K at 1–4x');
