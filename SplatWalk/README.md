@@ -4,7 +4,7 @@ Walk inside Gaussian Splat scenes on a Meta Quest 3 (WebXR) or on the desktop.
 Single HTML file, no build step, no APK. Loads `.ply` / `.spz` / `.splat` / `.ksplat` / `.sog`,
 lets you place several splats in one space, and saves projects in the browser.
 
-Current version: **v0.11.2** (`SplatWalk_v0.11.2.html`). The version is in the file name, the panel header,
+Current version: **v0.12.0** (`SplatWalk_v0.12.0.html`). The version is in the file name, the panel header,
 the About dialog and the in-VR HUD, so you always know which build you are looking at.
 Older builds live in `../archive/SplatWalk/`; `serve.py` always opens the newest one here.
 
@@ -19,7 +19,7 @@ Built with [three.js](https://threejs.org) and [Spark](https://sparkjs.dev) (bot
 
 ```
 SplatWalk/
-  SplatWalk_v0.11.2.html     the app (older builds are in ../archive/SplatWalk/)
+  SplatWalk_v0.12.0.html     the app (older builds are in ../archive/SplatWalk/)
   vendor/                   three.js + Spark (local copies, no CDN)
   splats/                   optional: drop files here and load them by URL (splats/name.spz)
   tools/                    splat_prep: shrink huge PLYs down to headset size (see below)
@@ -30,7 +30,7 @@ SplatWalk/
 
 ## Desktop test
 
-Double-click `run_SplatWalk.bat` (needs Python 3). It opens `http://localhost:8080/SplatWalk_v0.11.2.html`.
+Double-click `run_SplatWalk.bat` (needs Python 3). It opens `http://localhost:8080/SplatWalk_v0.12.0.html`.
 
 - Drag to look, `WASD` move, `Q`/`E` down/up, `Shift` fast, mouse wheel forward/back
 - `+ Add files` or drag-and-drop splat files onto the page
@@ -47,10 +47,10 @@ Pick one:
    Release asset into **Add URL**.
 2. **adb reverse (fastest iteration).** Developer mode on the headset, USB cable, then on the PC:
    `adb reverse tcp:8080 tcp:8080` and run `run_SplatWalk.bat`. In the Quest browser open
-   `http://localhost:8080/SplatWalk_v0.11.2.html`. `localhost` counts as secure, so VR works.
+   `http://localhost:8080/SplatWalk_v0.12.0.html`. `localhost` counts as secure, so VR works.
 3. **Self-signed https on the LAN.** Create a cert once (Git for Windows has openssl):
    `openssl req -x509 -newkey rsa:2048 -nodes -keyout key.pem -out cert.pem -days 3650 -subj "/CN=splatwalk"`
-   then `run_SplatWalk_https.bat` and open `https://<pc-ip>:8443/SplatWalk_v0.11.2.html` on the headset.
+   then `run_SplatWalk_https.bat` and open `https://<pc-ip>:8443/SplatWalk_v0.12.0.html` on the headset.
    Accept the certificate warning once. Option 1 makes this one unnecessary in practice.
 
 Put the headset on, press **Enter VR**.
@@ -289,6 +289,38 @@ with deliberate stalls injected during encoding.
 Offline rendering waits for Spark's sorting and LoD selection before capturing
 each frame, including after a cut. GPU memory or context failures stop the job
 and report the affected frame and time.
+
+### Stereoscopic 3D export
+
+The **Render** output menu has two optional checkboxes: **Full SBS** and
+**Half SBS**. Selecting one clears the other; clear both for the usual 2D export.
+Both modes render a separate perspective for each eye, with the left eye in the
+left half of the output. MP4 and PNG/JPG sequences all support 3D and supersampling.
+
+The selected resolution is the uncompressed image size **per eye**:
+
+| Selected size | Full SBS output | Half SBS output |
+|---|---|---|
+| 1920 x 1080 | 3840 x 1080 (1920 x 1080 per eye) | 1920 x 1080 (each eye squeezed to 960 x 1080) |
+| 3840 x 2160 | 7680 x 2160 | 3840 x 2160 |
+
+Half SBS preserves the same field of view as Full SBS. A player in Half SBS mode
+stretches each half back to its original proportions. Select the matching SBS
+mode in your 3D player or headset; automatic format detection is not guaranteed.
+
+**Eye separation (mm)** controls the distance between the perspectives, default
+64 mm (allowed: 0 to 200). **Convergence (m)** sets the distance of the screen
+plane, default 10 m (allowed: 0.1 to 1000). Convergence changes stereo parallax,
+not sharpness. These distances assume scene units are metres; scale the scene
+accordingly. The fields are inactive during 2D export and keep their values when
+switching modes, until the page is reloaded.
+
+The estimate shows the final frame dimensions. Large Full SBS sizes may exceed
+your browser's H.264 encoder support; choose a smaller size or a PNG/JPG sequence
+if that happens. Stereo files and sequence folders include the SBS mode, eye
+separation and convergence in their names, keeping different stereo settings
+apart when resuming a sequence. 2D file names are unchanged. Live **Capture to
+video** and the VR view continue to use their existing recording/display modes.
 
 Takes are listed in the order they render, with a tickbox each. Click the name
 to rename, the play icon to preview it in the viewport, the arrow to move it up.

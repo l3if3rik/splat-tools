@@ -78,12 +78,13 @@ vm.runInContext(`
   function stopRecording() {}
   function tlPlayheadAt(t, dur) { clock.t = t; clock.dur = dur; }
   const esc = s => s, slug = s => s, fmtDur = String, fmtBytes = String;
-  const bakeOpts = () => ({ fps: 24 }), bytesPerFrame = () => 100;
+  const bakeOpts = () => ({ fps: 24, stereoMode: "none", w: 1920, h: 1080 }), bytesPerFrame = () => 100;
   const unitFrames = (u, fps) => Math.max(1, Math.round(u.dur * fps));
   const takeUnit = t => ({ name: t.name, dur: takeDuration(t), at: x => sampleTake(t, x) });
 `, ctx);
 
 for (const code of [
+  between("function bakeOptionsError(", "const mp4Bitrate ="),
   between("const sources = [];", "// Take list UI").replace(/\/\/ -+\s*$/, ""),
   between("let repositionWaypoint = null;", "// A waypoint you cannot see"),
   between("function goToWaypoint(i)", "// The chips used to be"),
